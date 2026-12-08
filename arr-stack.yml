@@ -1,0 +1,217 @@
+---
+# Stack multimedia: Jellyfin, peticiones y descargas por VPN.
+# Arranque: docker compose -f arr-stack.yml up -d   (las ${VARIABLES} salen de .env)
+name: arr-stack
+
+services:
+
+############################
+# GLUETUN
+############################
+
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    ports:
+      - 7878:7878 #radarr
+      - 8989:8989 #sonarr
+      - 9696:9696 #prowlarr
+      - 8191:8191 #flaresolverr
+      - 8080:8080 #qbittorrent
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TZ=${TZ}
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - SERVER_COUNTRIES=${VPN_COUNTRIES}
+      # Deja pasar el tráfico local (red docker + LAN) pese al kill-switch
+      - FIREWALL_OUTBOUND_SUBNETS=${ARR_SUBNET},${LAN_SUBNET}
+    restart: unless-stopped
+
+############################
+# QBITTORRENT
+############################
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - WEBUI_PORT=8080
+    volumes:
+      - ${CONFIG_DIR}/qbittorrent:/config
+      - ${DATA_DIR}:/data
+    restart: unless-stopped
+
+############################
+# PROWLARR
+############################
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/prowlarr:/config
+    restart: unless-stopped
+
+############################
+# FLARESOLVERR
+############################
+
+  flaresolverr:
+    image: 21hsmw/flaresolverr:nodriver
+    container_name: flaresolverr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - TZ=${TZ}
+      - LOG_LEVEL=info
+      - LANG=es_ES
+      - NAME_SERVERS=1.1.1.1
+    restart: unless-stopped
+
+############################
+# RADARR
+############################
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/radarr:/config
+      - ${DATA_DIR}:/data
+    restart: unless-stopped
+
+############################
+# SONARR
+############################
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/sonarr:/config
+      - ${DATA_DIR}:/data
+    restart: unless-stopped
+
+############################
+# BAZARR
+############################
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/bazarr:/config
+      - ${DATA_DIR}:/data
+    ports:
+      - 6767:6767
+    restart: unless-stopped
+
+############################
+# PROFILARR
+############################
+
+  profilarr:
+    image: santiagosayshey/profilarr:latest
+    container_name: profilarr
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - ${CONFIG_DIR}/profilarr:/config
+    ports:
+      - 6868:6868
+    restart: unless-stopped
+
+############################
+# JELLYFIN
+############################
+
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - JELLYFIN_PublishedServerUrl=${JELLYFIN_URL:-}
+    volumes:
+      - ${CONFIG_DIR}/jellyfin:/config
+      - ${DATA_DIR}/media:/data/media:ro
+    ports:
+      - 8096:8096
+      - 7359:7359/udp #descubrimiento en la LAN
+    restart: unless-stopped
+
+############################
+# JELLYSEERR
+############################
+
+  jellyseerr:
+    image: fallenbagel/jellyseerr:latest
+    container_name: jellyseerr
+    environment:
+      - TZ=${TZ}
+      - LOG_LEVEL=info
+    volumes:
+      - ${CONFIG_DIR}/jellyseerr:/app/config
+    ports:
+      - 5055:5055
+    restart: unless-stopped
+
+############################
+# RED
+############################
+
+# Subred fija: así coincide siempre con FIREWALL_OUTBOUND_SUBNETS de Gluetun
+networks:
+  default:
+    name: arr
+    ipam:
+      config:
+        - subnet: ${ARR_SUBNET}

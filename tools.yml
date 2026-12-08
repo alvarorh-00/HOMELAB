@@ -1,0 +1,49 @@
+---
+# Herramientas generales del servidor: dashboard y acceso remoto.
+# Arranque: docker compose -f tools.yml up -d   (las ${VARIABLES} salen de .env)
+# Es independiente de arr-stack.yml: se puede levantar o parar por separado.
+name: tools
+
+services:
+
+############################
+# HOMEPAGE
+############################
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - HOMEPAGE_ALLOWED_HOSTS=${HOMEPAGE_ALLOWED_HOSTS}
+    volumes:
+      - ${CONFIG_DIR}/homepage:/app/config
+      - /var/run/docker.sock:/var/run/docker.sock:ro #estado de los contenedores
+    ports:
+      - 3000:3000
+    restart: unless-stopped
+
+############################
+# TAILSCALE
+############################
+
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: tailscale
+    hostname: ${TS_HOSTNAME}
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_ROUTES=${LAN_SUBNET:-}
+      - TS_EXTRA_ARGS=--accept-dns=false
+    volumes:
+      - ${CONFIG_DIR}/tailscale:/var/lib/tailscale
+    restart: unless-stopped
