@@ -1,0 +1,9 @@
+# Secretos
+.env
+*.env
+!.env.example
+
+# Datos de los contenedores (si se montan dentro del repo)
+config/
+cache/
+db/

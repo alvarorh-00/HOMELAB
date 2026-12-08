@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arquitectura del HomeLab</title>
+<meta name="claude:search" content="Diagrama de arquitectura de un servidor doméstico en un portátil con Ubuntu y Docker Compose, repartido en dos stacks: arr-stack con Jellyfin, Jellyseerr, Radarr, Sonarr, Prowlarr y qBittorrent detrás de una VPN Gluetun, y tools con Homepage y Tailscale. Muestra con logos qué contenedores hay, cómo se conectan, el disco local y el acceso remoto. Incluye el recorrido de una petición paso a paso y una tabla de puertos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical diagram for the person who will run this server
+   IDEA a printed network schematic: the server as a framed board, zones as tinted areas, labelled routes
+   PICTURE the full deployment drawn large with the real logo of every container and labelled arrows
+   COLOUR white ground, ink #14110f, ultramarine #1d2bd8 for the VPN route, cool grey zones
+   TYPE Spectral headings + Inter for labels and text
+   LAYOUT title and one-line summary, then the diagram full width; below, the request flow and the port table */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf3);--mute:light-dark(#5d5b66,#a3a2b3);--line:light-dark(#d9d8e0,#2c2d40);--zone:light-dark(#f3f3f7,#161827);--grp:light-dark(#e9e9f0,#1d2033);--card:light-dark(#ffffff,#22253a);--blue:light-dark(#1d2bd8,#7c86ff);--bluebg:light-dark(#eceeff,#171a3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px);max-width:30ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:18px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;max-width:68ch;color:var(--mute);margin:14px 0 0}
+.lede b{color:var(--ink);font-weight:600}
+.diagram{overflow-x:auto;margin-top:24px;border-top:1px solid var(--line);padding-top:18px}
+.diagram svg{display:block;width:100%;min-width:880px;height:auto}
+.hint{display:none;font-size:13px;color:var(--mute);margin:6px 0 0}
+@media(max-width:900px){.hint{display:block}}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+svg text{font-family:Inter,system-ui,sans-serif;fill:var(--ink)}
+.tile{fill:var(--card);stroke:var(--line)}
+.plate{fill:#eeeef3;stroke:light-dark(#e2e2ea,#eeeef3)}
+.tn{font-size:13px;font-weight:600;text-anchor:middle}
+.tp{font-size:12px;text-anchor:middle;fill:var(--mute)}
+.frame{fill:none;stroke:var(--ink);stroke-width:2}
+.zone{fill:var(--zone);stroke:var(--mute);stroke-dasharray:6 5}
+.grp{fill:var(--grp)}
+.vpn{fill:var(--bluebg);stroke:var(--blue);stroke-width:2}
+.zl{font-size:13px;font-weight:600;fill:var(--mute)}
+.zh{font-size:15px;font-weight:700}
+.zb{fill:var(--blue);font-size:14px;font-weight:700}
+.wire{fill:none;stroke:var(--ink);stroke-width:1.6}
+.wire.b{stroke:var(--blue);stroke-width:4}
+.mk{fill:var(--ink)}.mkb{fill:var(--blue)}
+.al{font-size:12px;font-weight:500;paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.al.b{fill:var(--blue);font-weight:700}
+.dev{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.nas{fill:var(--card);stroke:var(--ink);stroke-width:2}
+.bay{fill:var(--grp);stroke:var(--mute)}
+.cloud{fill:var(--zone);stroke:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.steps img{width:52px;height:52px;object-fit:contain;background:#eeeef3;border-radius:10px;padding:6px;border:1px solid var(--line)}
+.steps b{display:block;font-size:15px}
+.steps span{font-size:14px;color:var(--mute)}
+.alt{background:var(--zone)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-bottom:28px}
+.rules div{padding:14px 16px;border-left:4px solid var(--blue);background:var(--card);border-radius:0 10px 10px 0;font-size:15px}
+.rules code,td code{font-size:14px;background:var(--grp);padding:1px 5px;border-radius:5px;white-space:nowrap}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{white-space:nowrap;font-weight:600}
+td.n img{width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#eeeef3;border-radius:6px;padding:2px}
+td.p{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap;background:var(--grp)}
+.pill.v{background:var(--bluebg);color:var(--blue)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px}}
+</style>
+</head>
+<body>
+<section class="band">
+<div class="wrap">
+<h1>Un portátil con Ubuntu, dos stacks y las descargas siempre por la VPN</h1>
+<p class="lede">Un portátil antiguo hace de servidor. <b>arr-stack.yml</b> levanta Jellyfin y todo lo que pide, busca y descarga; <b>tools.yml</b>, las herramientas generales. Lo que pides en Jellyseerr lo buscan Radarr y Sonarr, y lo descarga qBittorrent <b>a través de Gluetun y ProtonVPN</b> en el disco del propio portátil. Si la VPN cae, esa zona se queda sin Internet. Desde fuera de casa entras por <b>Tailscale</b>, sin abrir puertos en el router.</p>
+<figure class="diagram" style="margin-inline:0">
+<svg id="arch" viewBox="0 0 1280 830" role="img" aria-label="El portátil servidor con Ubuntu y Docker ejecuta dos stacks. tools.yml: Tailscale y Homepage. arr-stack.yml: Jellyseerr, Jellyfin, Bazarr y Profilarr fuera de la VPN, y en la zona de Gluetun Radarr, Sonarr, Prowlarr, FlareSolverr y qBittorrent. Portainer está instalado aparte. Gluetun sale a Internet por un túnel WireGuard a ProtonVPN; las descargas van al disco del portátil, que Jellyfin lee en solo lectura."></svg>
+<p class="hint">Desliza el diagrama hacia los lados para verlo entero.</p>
+<figcaption>Las flechas indican quién inicia la conexión. Los servicios del recuadro azul comparten la red de Gluetun: sus puertos se publican en Gluetun y solo salen a Internet por el túnel.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Una película, de la petición a la pantalla</h2>
+<ol class="steps" id="steps"></ol>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Cómo se encuentran entre ellos</h2>
+<div class="rules">
+<div><b>Dentro de Gluetun</b> se hablan por <code>localhost:puerto</code>. Prowlarr llega a Radarr en <code>localhost:7878</code>.</div>
+<div><b>Desde fuera hacia Gluetun</b> se usa <code>gluetun:puerto</code>. Jellyseerr llega a Sonarr en <code>gluetun:8989</code>.</div>
+<div><b>El resto</b> se llama por su nombre de contenedor. Jellyseerr llega a Jellyfin en <code>jellyfin:8096</code>.</div>
+</div>
+<h2>Servicios y puertos</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Servicio</th><th>Puerto</th><th>Zona</th><th>Para qué sirve</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<script>
+{
+const S=[
+['jellyfin','Jellyfin','8096','arr','Servidor multimedia: tus pelis y series en la tele, el móvil o el navegador'],
+['jellyseerr','Jellyseerr','5055','arr','Portal donde pides pelis y series'],
+['bazarr','Bazarr','6767','arr','Descarga subtítulos para lo que entra en la biblioteca'],
+['profilarr','Profilarr','6868','arr','Sincroniza perfiles de calidad en Radarr y Sonarr'],
+['gluetun','Gluetun','—','vpn','Cliente VPN (ProtonVPN, WireGuard) con kill-switch; publica los puertos de su zona'],
+['radarr','Radarr','7878','vpn','Busca, descarga y ordena películas'],
+['sonarr','Sonarr','8989','vpn','Busca, descarga y ordena series'],
+['prowlarr','Prowlarr','9696','vpn','Gestiona los indexers y los reparte a Radarr y Sonarr'],
+['flaresolverr','FlareSolverr','8191','vpn','Supera los retos de Cloudflare de algunos indexers'],
+['qbittorrent','qBittorrent','8080','vpn','Cliente torrent: descarga en /data/torrents'],
+['homepage','Homepage','3000','tools','Página de inicio con accesos a todos los servicios'],
+['tailscale','Tailscale','host','tools','VPN privada para entrar desde fuera de casa'],
+['portainer','Portainer','9443','aparte','Gestiona Docker desde el navegador (instalado fuera de los stacks)']
+];
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const zoneName={arr:'arr-stack',vpn:'arr-stack · VPN',tools:'tools',aparte:'Instalado aparte'};
+document.getElementById('rows').innerHTML=S.map(s=>`<tr><td class="n" data-l="Servicio"><img src="icons/${s[0]}.png" alt="">${esc(s[1])}</td><td class="p" data-l="Puerto">${s[2]==='—'||s[2]==='host'?esc(s[2]):':'+esc(s[2])}</td><td data-l="Zona"><span class="pill${s[3]==='vpn'?' v':''}">${zoneName[s[3]]}</span></td><td data-l="Para qué">${esc(s[4])}</td></tr>`).join('');
+
+const P=[
+['jellyseerr','Pides','Eliges una película en Jellyseerr (puerto 5055).'],
+['radarr','Radarr la busca','Jellyseerr se la pasa a Radarr; con los indexers de Prowlarr elige la mejor versión según tus perfiles de Profilarr.'],
+['qbittorrent','Se descarga por la VPN','qBittorrent la baja en /data/torrents. Todo su tráfico sale por Gluetun y ProtonVPN; el fichero va al disco del portátil.'],
+['radarr','Se coloca en la biblioteca','Radarr la mueve a /data/media con un hardlink: es instantáneo y no ocupa el doble.'],
+['bazarr','Subtítulos','Bazarr detecta la nueva película y le descarga subtítulos.'],
+['jellyfin','A verla','Jellyfin la muestra en tu biblioteca, en casa o fuera a través de Tailscale.']
+];
+document.getElementById('steps').innerHTML=P.map((p,i)=>`<li><img src="icons/${p[0]}.png" alt=""><div><b>${i+1}. ${esc(p[1])}</b><span>${esc(p[2])}</span></div></li>`).join('');
+
+const TW=96,TH=118;
+const tile=(id,x,y,name,port,cls)=>`<g transform="translate(${x},${y})"><rect class="tile${cls?' '+cls:''}" width="${TW}" height="${TH}" rx="14"/><rect class="plate" x="20" y="12" width="56" height="56" rx="12"/><image href="icons/${id}.png" x="26" y="18" width="44" height="44" preserveAspectRatio="xMidYMid meet"/><text class="tn" x="48" y="88">${name}</text><text class="tp" x="48" y="106">${port}</text></g>`;
+const row=(list,x0,step,y)=>list.map((t,i)=>tile(t[0],x0+i*step,y,t[1],t[2])).join('');
+const wire=(d,b)=>`<path class="wire${b?' b':''}" d="${d}" marker-end="url(#${b?'ab':'a'})"/>`;
+const lab=(x,y,t,b,anchor)=>`<text class="al${b?' b':''}" x="${x}" y="${y}" text-anchor="${anchor||'middle'}">${t}</text>`;
+
+let g=`<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path class="mkb" d="M0 0L10 5L0 10z"/></marker>
+</defs>`;
+
+// Usuarios
+g+=`<rect class="tile" x="16" y="70" width="176" height="118" rx="14"/>
+<rect class="plate" x="28" y="84" width="44" height="44" rx="10"/><image href="icons/tailscale.png" x="32" y="88" width="36" height="36"/>
+<rect class="dev" x="140" y="84" width="30" height="50" rx="5"/><line class="dev" x1="150" y1="126" x2="160" y2="126"/>
+<text class="zh" x="28" y="156">Fuera de casa</text><text class="tp" x="28" y="176" style="text-anchor:start">móvil o portátil</text>`;
+g+=`<rect class="tile" x="16" y="290" width="176" height="118" rx="14"/>
+<rect class="dev" x="34" y="306" width="70" height="44" rx="4"/><path class="dev" d="M26 360H112"/>
+<rect class="dev" x="132" y="308" width="22" height="40" rx="4"/><path class="dev" d="M126 360H160"/>
+<text class="zh" x="28" y="384">En casa (LAN)</text><text class="tp" x="28" y="402" style="text-anchor:start">tele, PC, móvil</text>`;
+
+// Portátil servidor
+g+=`<rect class="frame" x="220" y="22" width="780" height="796" rx="18"/>
+<rect class="plate" x="238" y="36" width="38" height="38" rx="8"/><image href="icons/ubuntu-linux.png" x="243" y="41" width="28" height="28"/>
+<rect class="plate" x="282" y="36" width="38" height="38" rx="8"/><image href="icons/docker.png" x="285" y="42" width="32" height="26"/>
+<text class="zh" x="332" y="61" style="font-size:17px">Portátil servidor · Ubuntu + Docker Compose</text>`;
+// tools.yml
+g+=`<rect class="zone" x="240" y="88" width="444" height="146" rx="14"/>
+<text class="zh" x="256" y="196">tools.yml</text><text class="zl" x="256" y="216">herramientas generales</text>`;
+g+=tile('tailscale',420,104,'Tailscale','red del host')+tile('homepage',532,104,'Homepage',':3000');
+// Instalado aparte
+g+=`<rect class="grp" x="700" y="88" width="280" height="146" rx="14"/>
+<text class="zl" x="716" y="196">Instalado aparte</text><text class="zl" x="716" y="216">(fuera de los stacks)</text>`;
+g+=tile('portainer',864,104,'Portainer',':9443');
+// arr-stack.yml
+g+=`<rect class="zone" x="240" y="248" width="740" height="452" rx="14"/>
+<text class="zh" x="256" y="272">arr-stack.yml</text><text class="zl" x="372" y="272">red «arr» · 172.30.0.0/24</text>`;
+g+=`<rect class="grp" x="256" y="284" width="708" height="138" rx="12"/><text class="zl" x="270" y="306">Fuera de la VPN</text>`;
+g+=tile('jellyseerr',431,294,'Jellyseerr',':5055')+tile('bazarr',590,294,'Bazarr',':6767')+tile('profilarr',694,294,'Profilarr',':6868')+tile('jellyfin',846,294,'Jellyfin',':8096');
+// Zona VPN
+g+=`<rect class="vpn" x="256" y="448" width="644" height="236" rx="12"/>
+<text class="zb" x="272" y="664">Gluetun · todo lo de aquí sale a Internet solo por la VPN</text>`;
+g+=tile('gluetun',268,476,'Gluetun','puertos →','vpn');
+g+=row([['radarr','Radarr',':7878'],['sonarr','Sonarr',':8989'],['prowlarr','Prowlarr',':9696'],['flaresolverr','FlareSolverr',':8191'],['qbittorrent','qBittorrent',':8080']],380,102,476);
+g+=`<path class="wire" d="M364 535H376" stroke-dasharray="3 4"/>`;
+// Disco del portátil
+g+=`<rect class="nas" x="256" y="722" width="708" height="80" rx="12"/>
+<rect class="bay" x="274" y="738" width="64" height="48" rx="6"/><circle cx="306" cy="762" r="13" fill="none" stroke="var(--mute)" stroke-width="2"/><circle cx="306" cy="762" r="3" fill="var(--blue)"/>
+<text class="zh" x="354" y="756">Disco del portátil · DATA_DIR</text>
+<text class="tp" x="354" y="778" style="text-anchor:start">torrents/ (descargas) → hardlink → media/ (biblioteca)</text>`;
+// ProtonVPN + Internet
+g+=tile('proton-vpn',1106,506,'ProtonVPN','WireGuard');
+g+=`<path class="cloud" d="M1090 330h140a40 40 0 0 0 0-80a52 52 0 0 0-96-22a44 44 0 0 0-62 40a31 31 0 0 0 8 62z"/>
+<text class="tn" x="1166" y="292">Internet</text><text class="tp" x="1166" y="312">indexers y peers</text>`;
+
+// Conexiones
+g+=wire('M192 129H414')+lab(300,120,'tailnet');
+g+=wire('M192 349H252')+lab(222,340,'navegas');
+g+=wire('M479 412V470')+lab(486,440,'pide la peli o la serie',false,'start');
+g+=wire('M900 565H1100',true)+lab(1000,553,'túnel cifrado',true);
+g+=wire('M1154 506V336',true);
+g+=wire('M560 684V716')+lab(568,715,'descargas y hardlinks',false,'start');
+g+=wire('M925 412V716')+lab(918,715,'lee media/ (solo lectura)',false,'end');
+
+document.getElementById('arch').innerHTML=g;
+}
+</script>
+</body>
+</html>
